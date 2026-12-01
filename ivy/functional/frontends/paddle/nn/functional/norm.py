@@ -98,16 +98,22 @@ def layer_norm(x, normalized_shape, weight=None, bias=None, epsilon=1e-05, name=
 def local_response_norm(
     x, size, alpha=0.0001, beta=0.75, k=1.0, data_format="NCHW", name=None
 ):
-    # Ivy's local_response_norm works on channel-first input and treats any
-    # trailing axes as spatial, so move a channel-last axis to position 1 first.
+    # Ivy's local_response_norm takes 4-D channel-first input (and the
+    # TensorFlow backend accepts nothing else), so move a channel-last axis to
+    # position 1 and fold all spatial axes into one: (N, C, *S) -> (N, C, S, 1).
+    # The norm only mixes channels at each position, so this does not change
+    # the result.
     channel_last = data_format[-1] == "C"
     if channel_last:
         x = ivy.moveaxis(x, -1, 1)
+    shape = x.shape
+    x = ivy.reshape(x, (shape[0], shape[1], -1, 1))
     # Paddle divides the windowed sum of squares by `size` (average=True) and
     # calls the additive constant `k`; Ivy calls it `bias`.
     ret = ivy.local_response_norm(
         x, size, bias=k, alpha=alpha, beta=beta, average=True, data_format="NCHW"
     )
+    ret = ivy.reshape(ret, shape)
     if channel_last:
         ret = ivy.moveaxis(ret, 1, -1)
     return ret
